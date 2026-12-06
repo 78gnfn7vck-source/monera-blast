@@ -1,0 +1,1142 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>MONERA BLAST - ผจญภัยอาณาจักรมอเนอรา</title>
+    <!-- โหลด Tailwind CSS สำหรับจัดหน้าจอและปุ่มให้สวยงามและรองรับทุกหน้าจอ -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- โหลด Font ภาษาไทย Kanit -->
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <!-- โหลด Tone.js สำหรับเสียงประกอบเกมสังเคราะห์แบบไม่ต้องใช้ไฟล์เสียงภายนอก -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+
+    <style>
+        /* ตั้งค่าพื้นฐาน ป้องกันการเลื่อนหน้าจอหรือซูมบนมือถือระหว่างเล่น */
+        body {
+            font-family: 'Kanit', sans-serif;
+            background-color: #060b14;
+            color: #f8fafc;
+            overflow: hidden;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        .title-glow {
+            text-shadow: 0 0 14px rgba(52, 211, 153, 0.85), 0 0 30px rgba(56, 189, 248, 0.5);
+        }
+
+        .card-glass {
+            background: rgba(15, 23, 42, 0.88);
+            backdrop-filter: blur(12px);
+            border: 2px solid rgba(52, 211, 153, 0.35);
+            box-shadow: 0 12px 35px rgba(0, 0, 0, 0.6);
+        }
+
+        .btn-play {
+            background: linear-gradient(135deg, #10b981 0%, #06b6d4 100%);
+            box-shadow: 0 6px 18px rgba(16, 185, 129, 0.45);
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
+        }
+        .btn-play:active {
+            transform: scale(0.95);
+        }
+
+        .btn-boss {
+            background: linear-gradient(135deg, #f59e0b 0%, #ef4444 100%);
+            box-shadow: 0 6px 18px rgba(239, 68, 68, 0.45);
+            transition: transform 0.15s ease;
+        }
+        .btn-boss:active {
+            transform: scale(0.95);
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* แจ้งเตือนหมุนจอแนวนอนเฉพาะมือถือแนวตั้ง */
+        @media screen and (orientation: portrait) and (max-width: 640px) {
+            #portraitNotice {
+                display: flex !important;
+            }
+        }
+    </style>
+</head>
+<body class="w-screen h-screen relative overflow-hidden">
+
+    <!-- แถบแนะนำสำหรับมือถือแนวตั้ง -->
+    <div id="portraitNotice" class="hidden fixed top-0 inset-x-0 z-50 bg-amber-400 text-slate-950 text-xs font-bold py-1.5 px-3 text-center items-center justify-center shadow">
+        <span>📱 หมุนโทรศัพท์เป็น "แนวนอน" จะเห็นฉากกว้างและเล่นได้ถนัดยิ่งขึ้น!</span>
+    </div>
+
+    <!-- ==================== 1. หน้าจอ CANVAS เกมหลัก ==================== -->
+    <canvas id="gameCanvas" class="absolute inset-0 z-0"></canvas>
+
+    <!-- ==================== 2. แถบข้อมูลด้านบน (HUD) ==================== -->
+    <div id="hudBar" class="hidden relative z-10 p-3 sm:p-4 flex flex-wrap justify-between items-start gap-2 pointer-events-none">
+        <!-- ข้อมูลด่าน ระยะทาง และคะแนน -->
+        <div class="card-glass rounded-2xl px-3.5 py-2 flex items-center gap-3 pointer-events-auto">
+            <div class="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-2xl">
+                🦠
+            </div>
+            <div>
+                <div id="stageLabel" class="font-extrabold text-emerald-300 text-xs sm:text-sm">
+                    ด่าน 1: บึงน้ำจืด (Eubacteria & Cyanobacteria)
+                </div>
+                <div class="w-36 sm:w-52 h-2.5 bg-slate-800 rounded-full mt-1 overflow-hidden border border-slate-700">
+                    <div id="progressFill" class="h-full bg-gradient-to-r from-emerald-400 via-cyan-400 to-amber-400 transition-all duration-150" style="width: 0%"></div>
+                </div>
+                <div class="flex justify-between text-[11px] text-slate-300 mt-0.5 gap-3">
+                    <span>คะแนน: <strong id="scoreText" class="text-amber-300">0</strong></span>
+                    <span id="distanceText">0%</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- แถบพลังบอส (แสดงเมื่อเข้าสู่ศึกบอส) -->
+        <div id="bossPanel" class="hidden card-glass rounded-2xl px-4 py-2 border-rose-500/70 text-center">
+            <div class="text-xs font-extrabold text-rose-400">⚠️ บอสแคปซูลยาปฏิชีวนะยักษ์</div>
+            <div class="w-40 sm:w-64 h-3 bg-slate-900 rounded-full mt-1 overflow-hidden border border-rose-500/40">
+                <div id="bossHpFill" class="h-full bg-gradient-to-r from-rose-600 to-amber-400 transition-all duration-150" style="width: 100%"></div>
+            </div>
+        </div>
+
+        <!-- พลังชีวิตและปุ่มฟังก์ชัน -->
+        <div class="flex items-center gap-2 pointer-events-auto">
+            <div class="card-glass rounded-2xl px-3 py-2 flex items-center gap-1.5">
+                <span class="text-xs text-slate-300 hidden sm:inline">พลังชีวิต:</span>
+                <div id="lifeIcons" class="flex gap-1 text-sm sm:text-base"></div>
+            </div>
+            <button onclick="openSummaryModal()" class="card-glass hover:bg-slate-800 text-cyan-300 w-10 h-10 rounded-2xl flex items-center justify-center font-bold cursor-pointer" title="สรุปมอเนอรา">
+                📖
+            </button>
+            <button id="audioBtn" onclick="toggleAudio()" class="card-glass hover:bg-slate-800 text-amber-300 w-10 h-10 rounded-2xl flex items-center justify-center font-bold cursor-pointer" title="เสียง">
+                🔊
+            </button>
+        </div>
+    </div>
+
+    <!-- ข้อความแจ้งเตือนกลางจอ -->
+    <div id="toastMsg" class="hidden relative z-10 mx-auto mt-1 px-4 py-1.5 rounded-full bg-slate-900/90 border border-emerald-400 text-emerald-300 text-xs sm:text-sm font-bold text-center max-w-md shadow-lg">
+    </div>
+
+    <!-- ==================== 3. ปุ่มควบคุมเกม (มือถือ & คอมพิวเตอร์) ==================== -->
+    <div id="controlPad" class="hidden fixed bottom-4 inset-x-4 z-10 flex justify-between items-end pointer-events-none">
+        <!-- ปุ่มกระโดด 2 ชั้น -->
+        <button id="jumpTouchBtn" class="pointer-events-auto w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-gradient-to-tr from-emerald-500 to-teal-300 text-slate-950 font-extrabold text-xs sm:text-sm shadow-lg shadow-emerald-500/40 border-4 border-white/40 active:scale-90 transition flex flex-col items-center justify-center">
+            <span class="text-2xl">⬆️</span>
+            <span>กระโดด</span>
+        </button>
+
+        <!-- คำแนะนำปุ่มบนคีย์บอร์ด -->
+        <div class="hidden md:block card-glass px-4 py-2 rounded-full text-xs text-slate-300">
+            <strong class="text-emerald-300">[W / ลูกศรขึ้น / Space]</strong> กระโดด 2 ชั้น • <strong class="text-amber-300">[F / ลูกศรขวา / Enter]</strong> ยิงเอนไซม์
+        </div>
+
+        <!-- ปุ่มยิงเอนไซม์ -->
+        <button id="shootTouchBtn" class="pointer-events-auto w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-gradient-to-tr from-amber-500 to-rose-500 text-white font-extrabold text-xs sm:text-sm shadow-lg shadow-rose-500/40 border-4 border-white/40 active:scale-90 transition flex flex-col items-center justify-center">
+            <span class="text-2xl">⚡</span>
+            <span>ยิงเอนไซม์</span>
+        </button>
+    </div>
+
+    <!-- ==================== 4. หน้าจอเมนูหลัก ==================== -->
+    <div id="menuOverlay" class="absolute inset-0 z-20 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+        <div class="max-w-xl w-full card-glass rounded-3xl p-6 sm:p-8 text-center">
+            <div class="inline-block px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs font-bold mb-2">
+                อาณาจักรมอเนอรา • KINGDOM MONERA
+            </div>
+
+            <h1 class="text-3xl sm:text-5xl font-extrabold text-white title-glow">
+                MONERA BLAST
+            </h1>
+            <p class="text-cyan-300 font-semibold text-sm sm:text-base mt-1">
+                ตะลุย 3 สภาพแวดล้อมโพรแคริโอต & พิชิตบอสยาปฏิชีวนะ
+            </p>
+
+            <div class="grid grid-cols-3 gap-2.5 my-5 text-xs">
+                <div class="bg-slate-800/80 p-3 rounded-2xl border border-emerald-500/30">
+                    <div class="text-2xl mb-1">🦠</div>
+                    <div class="font-bold text-emerald-300">โพรแคริโอต</div>
+                    <div class="text-slate-400 text-[11px]">ไม่มีเยื่อหุ้มนิวเคลียส</div>
+                </div>
+                <div class="bg-slate-800/80 p-3 rounded-2xl border border-cyan-500/30">
+                    <div class="text-2xl mb-1">🧬</div>
+                    <div class="font-bold text-cyan-300">พลาสมิด</div>
+                    <div class="text-slate-400 text-[11px]">ยิงเอนไซม์ 3 ทิศทาง</div>
+                </div>
+                <div class="bg-slate-800/80 p-3 rounded-2xl border border-amber-500/30">
+                    <div class="text-2xl mb-1">🌋</div>
+                    <div class="font-bold text-amber-300">3 ด่านสุดขั้ว</div>
+                    <div class="text-slate-400 text-[11px]">บึงน้ำ • น้ำพุร้อน • บอส</div>
+                </div>
+            </div>
+
+            <div class="flex flex-col sm:flex-row gap-3 justify-center">
+                <button onclick="beginGame()" class="btn-play text-slate-950 font-extrabold py-3.5 px-7 rounded-2xl text-base cursor-pointer flex items-center justify-center gap-2">
+                    <span>🚀</span> เริ่มเล่นเกม
+                </button>
+                <button onclick="openSummaryModal()" class="bg-slate-800 hover:bg-slate-700 text-emerald-300 font-bold py-3.5 px-6 rounded-2xl text-sm sm:text-base border border-emerald-500/30 cursor-pointer flex items-center justify-center gap-2">
+                    <span>📖</span> สรุป Monera
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== 5. หน้าต่างคำถามชีววิทยาก่อนสู้บอส ==================== -->
+    <div id="quizBox" class="hidden absolute inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
+        <div class="max-w-lg w-full card-glass rounded-3xl p-5 sm:p-6 border-amber-400/70">
+            <div class="text-xs font-bold text-amber-300 mb-1">⚡ คำถามปลดล็อกพลังก่อนเข้าสู่ด่านบอส</div>
+            <h2 id="quizPrompt" class="text-base sm:text-lg font-bold text-white mb-3"></h2>
+            <div id="quizChoiceList" class="space-y-2"></div>
+            <div id="quizResultBox" class="hidden mt-3 p-3 rounded-xl text-xs leading-relaxed"></div>
+            <button id="enterBossBtn" onclick="startBossFight()" class="hidden mt-3 w-full btn-boss text-white font-bold py-2.5 rounded-xl cursor-pointer">
+                เข้าสู่ด่านบอส! ⚔️
+            </button>
+        </div>
+    </div>
+
+    <!-- ==================== 6. หน้าจอตอนจบเกม ==================== -->
+    <div id="endingBox" class="hidden absolute inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-md">
+        <div class="max-w-lg w-full card-glass rounded-3xl p-6 text-center border-emerald-400/60">
+            <div id="endEmoji" class="text-5xl mb-2">🏆</div>
+            <h2 id="endHeading" class="text-2xl sm:text-3xl font-extrabold text-emerald-300 title-glow"></h2>
+            <p id="endDescription" class="text-slate-200 text-xs sm:text-sm mt-2 leading-relaxed bg-slate-800/75 p-3.5 rounded-2xl border border-slate-700"></p>
+
+            <div class="grid grid-cols-3 gap-2 my-4 text-xs">
+                <div class="bg-slate-900/90 p-2.5 rounded-xl border border-slate-700">
+                    <div class="text-slate-400">คะแนน</div>
+                    <div id="statScore" class="text-lg font-extrabold text-amber-300">0</div>
+                </div>
+                <div class="bg-slate-900/90 p-2.5 rounded-xl border border-slate-700">
+                    <div class="text-slate-400">ความคืบหน้า</div>
+                    <div id="statProgress" class="text-sm font-bold text-cyan-300 mt-1">100%</div>
+                </div>
+                <div class="bg-slate-900/90 p-2.5 rounded-xl border border-slate-700">
+                    <div class="text-slate-400">ระดับ</div>
+                    <div id="statGrade" class="text-lg font-extrabold text-emerald-400">S</div>
+                </div>
+            </div>
+
+            <div class="flex flex-col sm:flex-row gap-2.5 justify-center">
+                <button onclick="beginGame()" class="btn-play text-slate-950 font-extrabold py-3 px-6 rounded-2xl text-sm sm:text-base cursor-pointer">
+                    🔄 เล่นอีกครั้ง
+                </button>
+                <button onclick="openSummaryModal()" class="bg-slate-800 hover:bg-slate-700 text-emerald-300 font-bold py-3 px-6 rounded-2xl text-sm sm:text-base border border-emerald-500/30 cursor-pointer">
+                    📖 สรุป Monera
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== 7. หน้าต่างสรุปเนื้อหามอเนอรา ==================== -->
+    <div id="summaryModal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-md">
+        <div class="max-w-2xl w-full max-h-[86vh] card-glass rounded-3xl p-5 sm:p-6 flex flex-col border-emerald-400/50">
+            <div class="flex justify-between items-center pb-3 border-b border-slate-700">
+                <h2 class="text-lg sm:text-xl font-extrabold text-emerald-300">
+                    📖 สรุปอาณาจักรมอเนอรา (Kingdom Monera)
+                </h2>
+                <button onclick="closeSummaryModal()" class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white font-bold flex items-center justify-center cursor-pointer">
+                    ✕
+                </button>
+            </div>
+
+            <div class="overflow-y-auto pr-2 mt-3 space-y-3 text-xs sm:text-sm text-slate-200 leading-relaxed">
+                <div class="bg-slate-800/80 p-3.5 rounded-2xl border border-emerald-500/30">
+                    <h3 class="font-bold text-emerald-300 text-sm sm:text-base mb-1">1. ลักษณะสำคัญของโพรแคริโอต (Prokaryote)</h3>
+                    <ul class="list-disc list-inside space-y-1 text-slate-300">
+                        <li>เป็นสิ่งมีชีวิตเซลล์เดียว <strong>ไม่มีเยื่อหุ้มนิวเคลียส</strong> สารพันธุกรรม (DNA) อยู่รวมกันในบริเวณ <strong>นิวคลีออยด์ (Nucleoid)</strong></li>
+                        <li>ไม่มีออร์แกเนลล์ที่มีเยื่อหุ้ม มีเพียง <strong>ไรโบโซม (Ribosome)</strong> ขนาดเล็ก</li>
+                        <li>ผนังเซลล์ส่วนใหญ่ประกอบด้วยสาร <strong>เพปทิโดไกลแคน (Peptidoglycan)</strong> (ยกเว้นกลุ่มอาร์เคีย)</li>
+                        <li>สืบพันธุ์แบบไม่อาศัยเพศด้วยการแบ่งเซลล์แบบ <strong>Binary Fission</strong></li>
+                    </ul>
+                </div>
+
+                <div class="bg-slate-800/80 p-3.5 rounded-2xl border border-cyan-500/30">
+                    <h3 class="font-bold text-cyan-300 text-sm sm:text-base mb-1">2. กลุ่มสำคัญในอาณาจักรมอเนอรา</h3>
+                    <ul class="list-disc list-inside space-y-1 text-slate-300">
+                        <li><strong class="text-emerald-300">ยูแบคทีเรีย (Eubacteria):</strong> แบคทีเรียทั่วไป ทั้งทรงกลม (Coccus) ทรงท่อน (Bacillus) และทรงเกลียว (Spirillum)</li>
+                        <li><strong class="text-teal-300">ไซยาโนแบคทีเรีย (Cyanobacteria):</strong> สังเคราะห์ด้วยแสงได้ มีคลอโรฟิลล์ เอ และไฟโคบิลิน ช่วยผลิตออกซิเจนและตรึงไนโตรเจน</li>
+                        <li><strong class="text-amber-300">อาร์เคียแบคทีเรีย (Archaebacteria):</strong> ผนังเซลล์ไม่มีเพปทิโดไกลแคน ทนสภาวะสุดขั้ว เช่น น้ำพุร้อนจัด น้ำเค็มจัด หรือแหล่งสร้างมีเทน</li>
+                    </ul>
+                </div>
+
+                <div class="bg-slate-800/80 p-3.5 rounded-2xl border border-purple-500/30">
+                    <h3 class="font-bold text-purple-300 text-sm sm:text-base mb-1">3. พลาสมิด (Plasmid) และกลไกในเกม</h3>
+                    <p class="text-slate-300">
+                        <strong>พลาสมิด (Plasmid)</strong> คือวงแหวน DNA ขนาดเล็กนอกโครโมโซมหลักที่เกี่ยวข้องกับยีนต้านทานยาปฏิชีวนะ ในเกมเมื่อเก็บพลาสมิดหรือตอบคำถามถูก ผู้เล่นจะยิงเอนไซม์ทำลายยาปฏิชีวนะและไวรัส Bacteriophage ได้ 3 ทิศทาง
+                    </p>
+                </div>
+            </div>
+
+            <button onclick="closeSummaryModal()" class="mt-4 w-full btn-play text-slate-950 font-extrabold py-2.5 rounded-xl cursor-pointer">
+                ปิดหน้าต่างสรุป
+            </button>
+        </div>
+    </div>
+
+    <!-- ==================== SCRIPT เกม ==================== -->
+    <script>
+        /**
+         * ระบบเสียงสังเคราะห์ด้วย Web Audio API และ Tone.js
+         * ทำงานได้อิสระโดยไม่พึ่งพาไฟล์เสียงภายนอก และมี fallback หาก Tone.js ไม่โหลด
+         */
+        let soundEnabled = true;
+        let audioSynth = null;
+        let fallbackCtx = null;
+
+        function ensureAudio() {
+            try {
+                if (!audioSynth && typeof Tone !== 'undefined') {
+                    audioSynth = new Tone.PolySynth(Tone.Synth).toDestination();
+                    audioSynth.volume.value = -10;
+                }
+            } catch (err) {
+                audioSynth = null;
+            }
+
+            try {
+                if (!fallbackCtx) {
+                    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                    if (AudioContextClass) {
+                        fallbackCtx = new AudioContextClass();
+                    }
+                }
+            } catch (err) {
+                fallbackCtx = null;
+            }
+        }
+
+        function playToneFallback(freq, duration = 0.08, type = 'sine') {
+            try {
+                if (!fallbackCtx) return;
+                if (fallbackCtx.state === 'suspended') {
+                    fallbackCtx.resume().catch(() => {});
+                }
+                const osc = fallbackCtx.createOscillator();
+                const gain = fallbackCtx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, fallbackCtx.currentTime);
+                gain.gain.setValueAtTime(0.06, fallbackCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, fallbackCtx.currentTime + duration);
+                osc.connect(gain);
+                gain.connect(fallbackCtx.destination);
+                osc.start();
+                osc.stop(fallbackCtx.currentTime + duration);
+            } catch (err) {
+                // ข้ามเสียงอย่างปลอดภัยหากอุปกรณ์ไม่อนุญาต
+            }
+        }
+
+        function playSfx(eventType) {
+            if (!soundEnabled) return;
+            try {
+                ensureAudio();
+                if (audioSynth && typeof Tone !== 'undefined') {
+                    if (Tone.context.state !== 'running') {
+                        Tone.start().catch(() => {});
+                    }
+                    if (eventType === 'jump') audioSynth.triggerAttackRelease("E4", "16n");
+                    else if (eventType === 'shoot') audioSynth.triggerAttackRelease("B5", "32n");
+                    else if (eventType === 'pickup') audioSynth.triggerAttackRelease(["G5", "C6"], "16n");
+                    else if (eventType === 'plasmid') audioSynth.triggerAttackRelease(["C5", "E5", "G5", "C6"], "8n");
+                    else if (eventType === 'hurt') audioSynth.triggerAttackRelease("C3", "8n");
+                    else if (eventType === 'hitBoss') audioSynth.triggerAttackRelease("A3", "16n");
+                    else if (eventType === 'victory') audioSynth.triggerAttackRelease(["C4", "E4", "G4", "B4", "C5"], "4n");
+                    return;
+                }
+            } catch (err) {
+                // ใช้ fallback Web Audio API แทน
+            }
+
+            if (eventType === 'jump') playToneFallback(330, 0.09, 'triangle');
+            else if (eventType === 'shoot') playToneFallback(987, 0.05, 'square');
+            else if (eventType === 'pickup') playToneFallback(784, 0.09, 'sine');
+            else if (eventType === 'plasmid') playToneFallback(523, 0.16, 'triangle');
+            else if (eventType === 'hurt') playToneFallback(130, 0.14, 'sawtooth');
+            else if (eventType === 'hitBoss') playToneFallback(220, 0.07, 'square');
+            else if (eventType === 'victory') playToneFallback(659, 0.22, 'triangle');
+        }
+
+        function toggleAudio() {
+            soundEnabled = !soundEnabled;
+            document.getElementById('audioBtn').innerText = soundEnabled ? '🔊' : '🔇';
+        }
+
+        /**
+         * ข้อมูล 3 ด่านสภาพแวดล้อมของอาณาจักรมอเนอรา
+         */
+        const ZONES = [
+            {
+                title: "ด่าน 1: บึงน้ำจืด (Eubacteria & Cyanobacteria)",
+                bgTop: "#064e3b",
+                bgBottom: "#022c22",
+                floorMain: "#10b981",
+                floorTop: "#34d399",
+                cellColor: "#34d399"
+            },
+            {
+                title: "ด่าน 2: น้ำพุร้อนจัด (Archaebacteria)",
+                bgTop: "#7c2d12",
+                bgBottom: "#450a0a",
+                floorMain: "#f59e0b",
+                floorTop: "#fbbf24",
+                cellColor: "#fbbf24"
+            },
+            {
+                title: "ด่าน 3: สมรภูมิพลาสมิด (Plasmid & Boss)",
+                bgTop: "#311042",
+                bgBottom: "#17153b",
+                floorMain: "#a855f7",
+                floorTop: "#e879f9",
+                cellColor: "#38bdf8"
+            }
+        ];
+
+        const QUIZ_ITEMS = [
+            {
+                q: "สิ่งมีชีวิตในอาณาจักรมอเนอราจัดเป็นเซลล์แบบใด และไม่มีโครงสร้างใดหุ้มสารพันธุกรรม?",
+                opts: [
+                    "เซลล์โพรแคริโอต (Prokaryote) และไม่มีเยื่อหุ้มนิวเคลียส",
+                    "เซลล์ยูแคริโอต (Eukaryote) และไม่มีผนังเซลล์",
+                    "เซลล์พืชชั้นต่ำ และมีคลอโรพลาสต์ 2 ชั้น",
+                    "เซลล์สัตว์เซลล์เดียว และมีไมโทคอนเดรียขนาดใหญ่"
+                ],
+                ans: 0,
+                tip: "อาณาจักรมอเนอราเป็นโพรแคริโอต (Prokaryote) ไม่มีเยื่อหุ้มนิวเคลียส โดย DNA อยู่บริเวณนิวคลีออยด์"
+            },
+            {
+                q: "วงแหวน DNA ขนาดเล็กที่ช่วยให้แบคทีเรียมีคุณสมบัติต้านทานยาปฏิชีวนะเรียกว่าอะไร?",
+                opts: [
+                    "ไซโทพลาซึม (Cytoplasm)",
+                    "พลาสมิด (Plasmid)",
+                    "แฟลเจลลัม (Flagellum)",
+                    "แคปซูล (Capsule)"
+                ],
+                ans: 1,
+                tip: "พลาสมิด (Plasmid) คือ DNA วงแหวนขนาดเล็กที่เกี่ยวข้องกับการดื้อยาปฏิชีวนะและการถ่ายทอดยีน"
+            }
+        ];
+
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        let viewW = window.innerWidth;
+        let viewH = window.innerHeight;
+        let groundLine = viewH - 72;
+
+        let mode = 'TITLE'; // TITLE, RUN, PAUSED, QUIZ, BOSS, END
+        let score = 0;
+        let traveled = 0;
+        const TARGET_DISTANCE = 3000;
+        let zoneIdx = 0;
+        let runSpeed = 6.2;
+
+        let hero = {
+            x: 120,
+            y: 200,
+            vy: 0,
+            r: 23,
+            jumps: 2,
+            hp: 5,
+            maxHp: 5,
+            invulnTimer: 0,
+            tripleShotTimer: 0,
+            phase: 0
+        };
+
+        let bossUnit = {
+            active: false,
+            x: viewW - 110,
+            y: 220,
+            vy: 2.5,
+            hp: 30,
+            maxHp: 30,
+            r: 48,
+            attackTimer: 0
+        };
+
+        let playerShots = [];
+        let bossShots = [];
+        let pickups = [];
+        let dangers = [];
+        let sparks = [];
+        let floaters = [];
+
+        function fitScreen() {
+            viewW = window.innerWidth;
+            viewH = window.innerHeight;
+            canvas.width = viewW;
+            canvas.height = viewH;
+            groundLine = viewH - (viewH < 440 ? 54 : 72);
+            if (bossUnit.active) {
+                bossUnit.x = Math.min(viewW - 95, Math.max(viewW * 0.72, bossUnit.x));
+            }
+        }
+        window.addEventListener('resize', fitScreen);
+        fitScreen();
+
+        for (let i = 0; i < 18; i++) {
+            floaters.push({
+                x: Math.random() * viewW,
+                y: Math.random() * viewH,
+                r: 8 + Math.random() * 24,
+                spd: 0.5 + Math.random() * 1.4
+            });
+        }
+
+        function beginGame() {
+            ensureAudio();
+            score = 0;
+            traveled = 0;
+            zoneIdx = 0;
+            runSpeed = 6.2;
+
+            hero = {
+                x: Math.min(125, viewW * 0.18),
+                y: groundLine - 30,
+                vy: 0,
+                r: 23,
+                jumps: 2,
+                hp: 5,
+                maxHp: 5,
+                invulnTimer: 1.4,
+                tripleShotTimer: 0,
+                phase: 0
+            };
+
+            bossUnit.active = false;
+            bossUnit.hp = 30;
+            bossUnit.maxHp = 30;
+
+            playerShots = [];
+            bossShots = [];
+            pickups = [];
+            dangers = [];
+            sparks = [];
+
+            document.getElementById('menuOverlay').classList.add('hidden');
+            document.getElementById('endingBox').classList.add('hidden');
+            document.getElementById('quizBox').classList.add('hidden');
+            document.getElementById('bossPanel').classList.add('hidden');
+            document.getElementById('hudBar').classList.remove('hidden');
+            document.getElementById('controlPad').classList.remove('hidden');
+
+            refreshHud();
+            notifyBanner("เริ่มตะลุยอาณาจักรมอเนอรา!");
+            mode = 'RUN';
+        }
+
+        function triggerJump() {
+            if (mode !== 'RUN' && mode !== 'BOSS') return;
+            if (hero.jumps > 0) {
+                hero.vy = -13.5;
+                hero.jumps--;
+                playSfx('jump');
+                addSparks(hero.x, hero.y + 14, "#34d399", 8);
+            }
+        }
+
+        let shotCooldown = 0;
+        function triggerShoot() {
+            if (mode !== 'RUN' && mode !== 'BOSS') return;
+            const t = performance.now();
+            if (t - shotCooldown < 210) return;
+            shotCooldown = t;
+
+            playSfx('shoot');
+            if (hero.tripleShotTimer > 0) {
+                [-0.18, 0, 0.18].forEach(ang => {
+                    playerShots.push({
+                        x: hero.x + 24,
+                        y: hero.y,
+                        vx: Math.cos(ang) * 13,
+                        vy: Math.sin(ang) * 13,
+                        r: 7,
+                        color: "#38bdf8"
+                    });
+                });
+            } else {
+                playerShots.push({
+                    x: hero.x + 24,
+                    y: hero.y,
+                    vx: 12.5,
+                    vy: 0,
+                    r: 6,
+                    color: "#facc15"
+                });
+            }
+        }
+
+        document.getElementById('jumpTouchBtn').addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            triggerJump();
+        });
+
+        document.getElementById('shootTouchBtn').addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            triggerShoot();
+        });
+
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' || e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
+                e.preventDefault();
+                triggerJump();
+            }
+            if (e.key === 'f' || e.key === 'F' || e.key === 'Enter' || e.key === 'ArrowRight') {
+                triggerShoot();
+            }
+        });
+
+        canvas.addEventListener('pointerdown', (e) => {
+            if (mode === 'RUN' || mode === 'BOSS') {
+                if (e.clientX < viewW * 0.55) triggerJump();
+                else triggerShoot();
+            }
+        });
+
+        function addSparks(x, y, color, count = 10) {
+            for (let i = 0; i < count; i++) {
+                const ang = Math.random() * Math.PI * 2;
+                const spd = 2 + Math.random() * 4.5;
+                sparks.push({
+                    x, y,
+                    vx: Math.cos(ang) * spd,
+                    vy: Math.sin(ang) * spd,
+                    r: 3 + Math.random() * 3.5,
+                    color,
+                    alpha: 1
+                });
+            }
+        }
+
+        let bannerTimer = null;
+        function notifyBanner(msg) {
+            const box = document.getElementById('toastMsg');
+            box.innerText = msg;
+            box.classList.remove('hidden');
+            clearTimeout(bannerTimer);
+            bannerTimer = setTimeout(() => box.classList.add('hidden'), 2400);
+        }
+
+        function refreshHud() {
+            const z = ZONES[zoneIdx];
+            document.getElementById('stageLabel').innerText = z.title;
+            document.getElementById('scoreText').innerText = score;
+
+            const pct = Math.min(100, Math.round((traveled / TARGET_DISTANCE) * 100));
+            document.getElementById('progressFill').style.width = `${pct}%`;
+            document.getElementById('distanceText').innerText = mode === 'BOSS' ? '⚔️ ด่านบอส' : `${pct}%`;
+
+            let hearts = '';
+            for (let i = 0; i < hero.maxHp; i++) {
+                hearts += i < hero.hp ? '<span>💚</span>' : '<span class="opacity-25">🖤</span>';
+            }
+            document.getElementById('lifeIcons').innerHTML = hearts;
+
+            if (bossUnit.active) {
+                const bp = Math.max(0, (bossUnit.hp / bossUnit.maxHp) * 100);
+                document.getElementById('bossHpFill').style.width = `${bp}%`;
+            }
+        }
+
+        function openQuizStage() {
+            mode = 'QUIZ';
+            dangers = [];
+            pickups = [];
+            const item = QUIZ_ITEMS[Math.floor(Math.random() * QUIZ_ITEMS.length)];
+
+            document.getElementById('quizPrompt').innerText = item.q;
+            const list = document.getElementById('quizChoiceList');
+            list.innerHTML = '';
+            document.getElementById('quizResultBox').classList.add('hidden');
+            document.getElementById('enterBossBtn').classList.add('hidden');
+
+            item.opts.forEach((opt, idx) => {
+                const btn = document.createElement('button');
+                btn.className = "w-full text-left p-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs sm:text-sm text-white transition cursor-pointer";
+                btn.innerText = `${['ก.', 'ข.', 'ค.', 'ง.'][idx]} ${opt}`;
+                btn.onclick = () => {
+                    list.querySelectorAll('button').forEach(b => b.disabled = true);
+                    const resBox = document.getElementById('quizResultBox');
+                    resBox.classList.remove('hidden');
+
+                    if (idx === item.ans) {
+                        btn.classList.add('bg-emerald-600/50', 'border-emerald-400');
+                        resBox.className = "mt-3 p-3 rounded-xl text-xs bg-emerald-950/90 border border-emerald-400 text-emerald-200";
+                        resBox.innerHTML = `<strong>✅ ถูกต้อง! (+150 คะแนน & ยิงเอนไซม์ 3 ทิศทาง)</strong><br>${item.tip}`;
+                        score += 150;
+                        hero.tripleShotTimer = 25;
+                        hero.hp = hero.maxHp;
+                        playSfx('plasmid');
+                    } else {
+                        btn.classList.add('bg-rose-600/50', 'border-rose-400');
+                        resBox.className = "mt-3 p-3 rounded-xl text-xs bg-amber-950/90 border border-amber-400 text-amber-200";
+                        resBox.innerHTML = `<strong>💡 เฉลย:</strong> ${item.tip}`;
+                        hero.tripleShotTimer = 15;
+                        playSfx('hurt');
+                    }
+                    refreshHud();
+                    document.getElementById('enterBossBtn').classList.remove('hidden');
+                };
+                list.appendChild(btn);
+            });
+
+            document.getElementById('quizBox').classList.remove('hidden');
+        }
+
+        function startBossFight() {
+            document.getElementById('quizBox').classList.add('hidden');
+            mode = 'BOSS';
+            bossUnit.active = true;
+            bossUnit.x = viewW - 105;
+            bossUnit.y = groundLine - 85;
+            bossUnit.hp = 30;
+            bossUnit.maxHp = 30;
+            document.getElementById('bossPanel').classList.remove('hidden');
+            refreshHud();
+            notifyBanner("⚔️ เผชิญหน้าบอสแคปซูลยาปฏิชีวนะ!");
+        }
+
+        function finishGame(won) {
+            mode = 'END';
+            document.getElementById('hudBar').classList.add('hidden');
+            document.getElementById('bossPanel').classList.add('hidden');
+            document.getElementById('controlPad').classList.add('hidden');
+            document.getElementById('endingBox').classList.remove('hidden');
+
+            if (won) {
+                playSfx('victory');
+                document.getElementById('endEmoji').innerText = '🏆';
+                document.getElementById('endHeading').innerText = 'พิชิตอาณาจักรมอเนอราสำเร็จ!';
+                document.getElementById('endDescription').innerHTML =
+                    'คุณพาสิ่งมีชีวิตกลุ่ม <strong>โพรแคริโอต (Prokaryote)</strong> ผ่านทั้งบึงน้ำจืด น้ำพุร้อนภูเขาไฟ และใช้พลังจาก <strong>พลาสมิด (Plasmid)</strong> เอาชนะบอสยาปฏิชีวนะได้สำเร็จ!';
+                document.getElementById('statProgress').innerText = 'จบครบทุกด่าน';
+                document.getElementById('statGrade').innerText = score >= 700 ? 'S+' : 'A';
+            } else {
+                playSfx('hurt');
+                document.getElementById('endEmoji').innerText = '💥';
+                document.getElementById('endHeading').innerText = 'ผนังเซลล์ถูกทำลาย!';
+                document.getElementById('endDescription').innerHTML =
+                    'ยาปฏิชีวนะและไวรัส <strong>Bacteriophage</strong> ทำลายผนังเซลล์ กดเล่นใหม่อีกครั้งเพื่อเก็บสารอาหาร พลาสมิด และพิชิตบอสนะ!';
+                document.getElementById('statProgress').innerText = `${Math.min(100, Math.round((traveled / TARGET_DISTANCE) * 100))}%`;
+                document.getElementById('statGrade').innerText = 'B';
+            }
+            document.getElementById('statScore').innerText = score;
+        }
+
+        let prevMode = 'TITLE';
+        function openSummaryModal() {
+            prevMode = mode;
+            if (mode === 'RUN' || mode === 'BOSS') mode = 'PAUSED';
+            document.getElementById('summaryModal').classList.remove('hidden');
+        }
+
+        function closeSummaryModal() {
+            document.getElementById('summaryModal').classList.add('hidden');
+            if (prevMode === 'RUN' || prevMode === 'BOSS') mode = prevMode;
+        }
+
+        let dangerTimer = 0;
+        let pickupTimer = 0;
+
+        function tickGame() {
+            if (mode !== 'RUN' && mode !== 'BOSS') return;
+
+            hero.phase += 0.25;
+            if (hero.invulnTimer > 0) hero.invulnTimer -= 0.016;
+            if (hero.tripleShotTimer > 0) hero.tripleShotTimer -= 0.016;
+
+            hero.vy += 0.68;
+            hero.y += hero.vy;
+
+            if (hero.y + hero.r >= groundLine) {
+                hero.y = groundLine - hero.r;
+                hero.vy = 0;
+                hero.jumps = 2;
+            }
+            if (hero.y - hero.r < 55) {
+                hero.y = 55 + hero.r;
+                hero.vy = 0;
+            }
+
+            if (mode === 'RUN') {
+                traveled += runSpeed * 0.45;
+                runSpeed = 6.2 + (traveled / TARGET_DISTANCE) * 2.3;
+
+                const p = (traveled / TARGET_DISTANCE) * 100;
+                if (p >= 35 && zoneIdx === 0) {
+                    zoneIdx = 1;
+                    notifyBanner("🌋 เข้าสู่ด่าน 2: น้ำพุร้อนจัด (Archaebacteria)");
+                    playSfx('plasmid');
+                } else if (p >= 70 && zoneIdx === 1) {
+                    zoneIdx = 2;
+                    notifyBanner("🧬 เข้าสู่ด่าน 3: สมรภูมิพลาสมิด");
+                    playSfx('plasmid');
+                } else if (p >= 100) {
+                    openQuizStage();
+                    return;
+                }
+                refreshHud();
+            }
+
+            pickupTimer += 0.016;
+            if (pickupTimer > 0.75) {
+                pickupTimer = 0;
+                const isPlasmid = Math.random() > 0.84;
+                pickups.push({
+                    x: viewW + 30,
+                    y: groundLine - 40 - Math.random() * (viewH * 0.42),
+                    r: isPlasmid ? 15 : 11,
+                    kind: isPlasmid ? 'plasmid' : 'atp',
+                    wave: Math.random() * Math.PI * 2
+                });
+            }
+
+            if (mode === 'RUN') {
+                dangerTimer += 0.016;
+                const delay = Math.max(0.85, 1.4 - (traveled / TARGET_DISTANCE) * 0.45);
+                if (dangerTimer > delay) {
+                    dangerTimer = 0;
+                    const roll = Math.random();
+                    if (roll < 0.45) {
+                        dangers.push({ x: viewW + 40, y: groundLine - 35 - Math.random() * 105, w: 36, h: 18, kind: 'pill', breakable: true });
+                    } else if (roll < 0.8) {
+                        dangers.push({ x: viewW + 40, y: groundLine - 60 - Math.random() * 130, w: 30, h: 30, kind: 'phage', breakable: true });
+                    } else {
+                        dangers.push({ x: viewW + 40, y: groundLine - 30, w: 28, h: 30, kind: 'spike', breakable: false });
+                    }
+                }
+            }
+
+            for (let i = playerShots.length - 1; i >= 0; i--) {
+                const s = playerShots[i];
+                s.x += s.vx;
+                s.y += s.vy;
+                if (s.x > viewW + 30) {
+                    playerShots.splice(i, 1);
+                    continue;
+                }
+
+                let destroyedDanger = false;
+                for (let j = dangers.length - 1; j >= 0; j--) {
+                    const d = dangers[j];
+                    if (d.breakable && Math.abs(s.x - d.x) < d.w * 0.7 + s.r && Math.abs(s.y - d.y) < d.h * 0.7 + s.r) {
+                        addSparks(d.x, d.y, "#fb7185", 12);
+                        score += 25;
+                        playSfx('hitBoss');
+                        dangers.splice(j, 1);
+                        destroyedDanger = true;
+                        refreshHud();
+                        break;
+                    }
+                }
+                if (destroyedDanger) {
+                    playerShots.splice(i, 1);
+                    continue;
+                }
+
+                if (bossUnit.active && Math.hypot(s.x - bossUnit.x, s.y - bossUnit.y) < bossUnit.r + s.r) {
+                    bossUnit.hp -= 1;
+                    score += 15;
+                    addSparks(s.x, s.y, "#facc15", 8);
+                    playSfx('hitBoss');
+                    playerShots.splice(i, 1);
+                    refreshHud();
+
+                    if (bossUnit.hp <= 0) {
+                        addSparks(bossUnit.x, bossUnit.y, "#f43f5e", 40);
+                        score += 400;
+                        finishGame(true);
+                        return;
+                    }
+                }
+            }
+
+            if (bossUnit.active) {
+                bossUnit.y += bossUnit.vy;
+                if (bossUnit.y < 110 || bossUnit.y > groundLine - 55) bossUnit.vy *= -1;
+
+                bossUnit.attackTimer += 0.016;
+                if (bossUnit.attackTimer > 1.25) {
+                    bossUnit.attackTimer = 0;
+                    const ang = Math.atan2(hero.y - bossUnit.y, hero.x - bossUnit.x);
+                    bossShots.push({
+                        x: bossUnit.x - 38,
+                        y: bossUnit.y,
+                        vx: Math.cos(ang) * 7.2,
+                        vy: Math.sin(ang) * 7.2,
+                        r: 10
+                    });
+                }
+            }
+
+            for (let i = bossShots.length - 1; i >= 0; i--) {
+                const bs = bossShots[i];
+                bs.x += bs.vx;
+                bs.y += bs.vy;
+                if (bs.x < -30) {
+                    bossShots.splice(i, 1);
+                    continue;
+                }
+                if (Math.hypot(bs.x - hero.x, bs.y - hero.y) < hero.r + bs.r - 4) {
+                    bossShots.splice(i, 1);
+                    hurtHero();
+                }
+            }
+
+            for (let i = pickups.length - 1; i >= 0; i--) {
+                const pk = pickups[i];
+                pk.x -= runSpeed;
+                pk.wave += 0.1;
+                if (pk.x < -30) {
+                    pickups.splice(i, 1);
+                    continue;
+                }
+                if (Math.hypot(pk.x - hero.x, pk.y - hero.y) < hero.r + pk.r + 5) {
+                    if (pk.kind === 'plasmid') {
+                        hero.tripleShotTimer = 8;
+                        score += 50;
+                        playSfx('plasmid');
+                        addSparks(pk.x, pk.y, "#38bdf8", 15);
+                        notifyBanner("🧬 เก็บพลาสมิด! ยิงเอนไซม์ 3 ทิศทาง 8 วินาที");
+                    } else {
+                        score += 10;
+                        playSfx('pickup');
+                        addSparks(pk.x, pk.y, "#facc15", 7);
+                    }
+                    pickups.splice(i, 1);
+                    refreshHud();
+                }
+            }
+
+            for (let i = dangers.length - 1; i >= 0; i--) {
+                const d = dangers[i];
+                d.x -= runSpeed * (d.kind === 'phage' ? 1.2 : 1.0);
+                if (d.x < -50) {
+                    dangers.splice(i, 1);
+                    continue;
+                }
+                if (Math.abs(d.x - hero.x) < hero.r + d.w * 0.42 && Math.abs(d.y - hero.y) < hero.r + d.h * 0.42) {
+                    dangers.splice(i, 1);
+                    hurtHero();
+                }
+            }
+
+            for (let i = sparks.length - 1; i >= 0; i--) {
+                const sp = sparks[i];
+                sp.x += sp.vx;
+                sp.y += sp.vy;
+                sp.alpha -= 0.035;
+                if (sp.alpha <= 0) sparks.splice(i, 1);
+            }
+        }
+
+        function hurtHero() {
+            if (hero.invulnTimer > 0) return;
+            hero.hp -= 1;
+            hero.invulnTimer = 1.2;
+            playSfx('hurt');
+            addSparks(hero.x, hero.y, "#ef4444", 16);
+            refreshHud();
+            if (hero.hp <= 0) finishGame(false);
+        }
+
+        function renderScene() {
+            const z = ZONES[zoneIdx];
+            const skyGrad = ctx.createLinearGradient(0, 0, 0, viewH);
+            skyGrad.addColorStop(0, z.bgTop);
+            skyGrad.addColorStop(1, z.bgBottom);
+            ctx.fillStyle = skyGrad;
+            ctx.fillRect(0, 0, viewW, viewH);
+
+            floaters.forEach(fl => {
+                fl.x -= fl.spd;
+                if (fl.x < -40) fl.x = viewW + 40;
+                ctx.beginPath();
+                ctx.arc(fl.x, fl.y, fl.r, 0, Math.PI * 2);
+                ctx.fillStyle = "rgba(255, 255, 255, 0.06)";
+                ctx.fill();
+            });
+
+            ctx.fillStyle = z.floorMain;
+            ctx.fillRect(0, groundLine, viewW, viewH - groundLine);
+            ctx.fillStyle = z.floorTop;
+            ctx.fillRect(0, groundLine, viewW, 8);
+
+            ctx.fillStyle = "rgba(0,0,0,0.18)";
+            const stripeShift = (traveled * 2.2) % 60;
+            for (let sx = -stripeShift; sx < viewW; sx += 60) {
+                ctx.fillRect(sx, groundLine + 14, 30, 8);
+            }
+
+            pickups.forEach(pk => {
+                const py = pk.y + Math.sin(pk.wave) * 5;
+                ctx.save();
+                ctx.translate(pk.x, py);
+                if (pk.kind === 'plasmid') {
+                    ctx.strokeStyle = "#38bdf8";
+                    ctx.lineWidth = 4;
+                    ctx.beginPath();
+                    ctx.arc(0, 0, pk.r, 0, Math.PI * 2);
+                    ctx.stroke();
+                    ctx.fillStyle = "#fff";
+                    ctx.font = "bold 9px Kanit";
+                    ctx.textAlign = "center";
+                    ctx.textBaseline = "middle";
+                    ctx.fillText("DNA", 0, 0);
+                } else {
+                    ctx.fillStyle = "#facc15";
+                    ctx.beginPath();
+                    ctx.arc(0, 0, pk.r, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.fillStyle = "#422006";
+                    ctx.font = "bold 9px Kanit";
+                    ctx.textAlign = "center";
+                    ctx.textBaseline = "middle";
+                    ctx.fillText("ATP", 0, 0);
+                }
+                ctx.restore();
+            });
+
+            dangers.forEach(d => {
+                ctx.save();
+                ctx.translate(d.x, d.y);
+                if (d.kind === 'pill') {
+                    ctx.fillStyle = "#f43f5e";
+                    ctx.beginPath();
+                    ctx.roundRect(-18, -9, 18, 18, [9, 0, 0, 9]);
+                    ctx.fill();
+                    ctx.fillStyle = "#ffffff";
+                    ctx.beginPath();
+                    ctx.roundRect(0, -9, 18, 18, [0, 9, 9, 0]);
+                    ctx.fill();
+                } else if (d.kind === 'phage') {
+                    ctx.fillStyle = "#c084fc";
+                    ctx.beginPath();
+                    ctx.arc(0, -4, 11, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.strokeStyle = "#f3e8ff";
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.moveTo(-10, 12); ctx.lineTo(0, 4); ctx.lineTo(10, 12);
+                    ctx.stroke();
+                } else {
+                    ctx.fillStyle = "#fb7185";
+                    ctx.beginPath();
+                    ctx.moveTo(-14, 15);
+                    ctx.lineTo(0, -15);
+                    ctx.lineTo(14, 15);
+                    ctx.closePath();
+                    ctx.fill();
+                }
+                ctx.restore();
+            });
+
+            if (mode !== 'TITLE') {
+                drawHero(z.cellColor);
+            }
+
+            if (bossUnit.active) {
+                drawBossUnit();
+            }
+
+            playerShots.forEach(s => {
+                ctx.fillStyle = s.color;
+                ctx.beginPath();
+                ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            bossShots.forEach(bs => {
+                ctx.fillStyle = "#fb7185";
+                ctx.beginPath();
+                ctx.arc(bs.x, bs.y, bs.r, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            sparks.forEach(sp => {
+                ctx.save();
+                ctx.globalAlpha = Math.max(0, sp.alpha);
+                ctx.fillStyle = sp.color;
+                ctx.beginPath();
+                ctx.arc(sp.x, sp.y, sp.r, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            });
+        }
+
+        function drawHero(color) {
+            ctx.save();
+            ctx.translate(hero.x, hero.y);
+            if (hero.invulnTimer > 0 && Math.floor(hero.invulnTimer * 15) % 2 === 0) {
+                ctx.globalAlpha = 0.5;
+            }
+
+            ctx.strokeStyle = "#ffffff";
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(-24, 0);
+            for (let i = 1; i <= 4; i++) {
+                ctx.lineTo(-24 - i * 7, Math.sin(hero.phase + i) * 7);
+            }
+            ctx.stroke();
+
+            ctx.fillStyle = color;
+            ctx.strokeStyle = "#ffffff";
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.roundRect(-26, -17, 52, 34, 17);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.strokeStyle = "#fef08a";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(-4, 0, 7, 0, Math.PI * 1.5);
+            ctx.stroke();
+
+            ctx.fillStyle = "#0f172a";
+            ctx.beginPath();
+            ctx.arc(12, -4, 4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+
+        function drawBossUnit() {
+            ctx.save();
+            ctx.translate(bossUnit.x, bossUnit.y);
+            ctx.fillStyle = "#e11d48";
+            ctx.beginPath();
+            ctx.roundRect(-50, -32, 50, 64, [32, 0, 0, 32]);
+            ctx.fill();
+
+            ctx.fillStyle = "#f8fafc";
+            ctx.beginPath();
+            ctx.roundRect(0, -32, 50, 64, [0, 32, 32, 0]);
+            ctx.fill();
+
+            ctx.fillStyle = "#0f172a";
+            ctx.beginPath();
+            ctx.arc(-20, -6, 6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+
+        function loop() {
+            tickGame();
+            renderScene();
+            requestAnimationFrame(loop);
+        }
+
+        window.onload = function() {
+            fitScreen();
+            loop();
+        };
+    </script>
+</body>
+</html>
